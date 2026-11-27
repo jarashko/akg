@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parent
 WIDTH = 640
 HEIGHT = 480
 FPS = 15
+MIN_COVERAGE = 0.1
 
 
 def load_font(size):
@@ -70,6 +71,11 @@ def quad_is_usable(quad, width, height):
     return bool(inside)
 
 
+def inlier_coverage(points, width, height):
+    hull = cv2.convexHull(points.reshape(-1, 1, 2).astype(np.float32))
+    return abs(cv2.contourArea(hull)) / float(width * height)
+
+
 def locate_object(detector, reference_keypoints, reference_descriptors, reference_shape, frame):
     frame_keypoints, frame_descriptors = keypoints_and_descriptors(detector, frame)
     matches = good_matches(reference_descriptors, frame_descriptors)
@@ -84,6 +90,8 @@ def locate_object(detector, reference_keypoints, reference_descriptors, referenc
     if inliers < 12:
         return None, len(matches), inliers
     height, width = reference_shape[:2]
+    if inlier_coverage(source[mask.ravel() > 0], width, height) < MIN_COVERAGE:
+        return None, len(matches), inliers
     corners = np.float32([[0, 0], [width, 0], [width, height], [0, height]]).reshape(-1, 1, 2)
     projected = cv2.perspectiveTransform(corners, homography)
     frame_height, frame_width = frame.shape[:2]
@@ -209,7 +217,7 @@ def track_video(video_path, output_path, label, snapshots_dir=None, reference_pa
         handle(frame)
     capture.release()
     writer.release()
-    if snapshots_dir is not None:
+    if snapshots_dir is not None and frames:
         snapshots_dir.mkdir(parents=True, exist_ok=True)
         picks = [0, max(1, (index - 1) // 3), max(1, 2 * (index - 1) // 3)]
         for pick in picks:
